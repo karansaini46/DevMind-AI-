@@ -39,7 +39,7 @@ const scoreSchema = z
   .number()
   .min(0)
   .max(10)
-  .refine((value) => Number.isInteger(value * 10), {
+  .refine((value) => Number.isFinite(value) && Math.abs(value * 10 - Math.round(value * 10)) < 1e-9, {
     message: "Scores must use at most one decimal place",
   });
 

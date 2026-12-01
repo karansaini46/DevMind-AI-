@@ -90,6 +90,30 @@ describe("review schema and markdown", () => {
     expect(reviewResultSchema.parse(sampleReviewResult)).toEqual(sampleReviewResult);
   });
 
+  it("accepts one-decimal scores affected by IEEE 754 representation", () => {
+    for (const score of [0.3, 1.4, 2.3, 4.6, 5.7, 8.2, 9.9]) {
+      const candidate = {
+        ...sampleReviewResult,
+        scores: {
+          ...sampleReviewResult.scores,
+          demoScore: score,
+          productionScore: score,
+        },
+      };
+      expect(reviewResultSchema.parse(candidate)).toEqual(candidate);
+    }
+
+    expect(() =>
+      reviewResultSchema.parse({
+        ...sampleReviewResult,
+        scores: {
+          ...sampleReviewResult.scores,
+          productionScore: 5.55,
+        },
+      }),
+    ).toThrow();
+  });
+
   it("renders dual scores and the required sections", () => {
     const markdown = renderReviewMarkdown(sampleReviewResult);
 
