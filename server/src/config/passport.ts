@@ -24,13 +24,15 @@ const verifyGitHubProfile: GitHubVerify = (
   done(null, result as unknown as Express.User);
 };
 
-passport.use(
-  new GitHubStrategy(
-    {
-      clientID: env.GITHUB_CLIENT_ID,
-      clientSecret: env.GITHUB_CLIENT_SECRET,
-      callbackURL: env.GITHUB_CALLBACK_URL,
-    },
-    verifyGitHubProfile,
-  ),
-);
+if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
+  passport.use(
+    new GitHubStrategy(
+      {
+        clientID: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+        callbackURL: env.GITHUB_CALLBACK_URL,
+      },
+      verifyGitHubProfile,
+    ),
+  );
+}
