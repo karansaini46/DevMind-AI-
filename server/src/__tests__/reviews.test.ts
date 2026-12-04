@@ -87,6 +87,41 @@ describe("review routes", () => {
     expect(codeSnippetCreate).not.toHaveBeenCalled();
   });
 
+  it("rejects oversized code payloads", async () => {
+    const response = await request(app)
+      .post("/reviews")
+      .set("Authorization", `Bearer ${buildToken()}`)
+      .send({
+        code: "a".repeat(100_001),
+        language: "typescript",
+      });
+
+    expect(response.status).toBe(400);
+    expect(codeSnippetCreate).not.toHaveBeenCalled();
+  });
+
+  it("clamps negative and excessive history limit parameters", async () => {
+    await request(app)
+      .get("/reviews/history?limit=-5")
+      .set("Authorization", `Bearer ${buildToken()}`);
+
+    expect(reviewFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 10,
+      }),
+    );
+
+    await request(app)
+      .get("/reviews/history?limit=999")
+      .set("Authorization", `Bearer ${buildToken()}`);
+
+    expect(reviewFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        take: 50,
+      }),
+    );
+  });
+
   it("creates and stores a structured completed review", async () => {
     const response = await request(app)
       .post("/reviews")

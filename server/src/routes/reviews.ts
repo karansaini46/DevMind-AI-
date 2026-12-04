@@ -21,7 +21,11 @@ import { subscribeToAutoReviews } from "../services/review-events";
 import { asyncHandler } from "../utils/async-handler";
 
 const reviewRequestSchema = z.object({
-  code: z.string().trim().min(1, "Code is required"),
+  code: z
+    .string()
+    .trim()
+    .min(1, "Code is required")
+    .max(100_000, "Code must be 100,000 characters or fewer"),
   language: reviewLanguageInputSchema.optional().default("auto"),
   filename: z.string().trim().max(255).optional().default(""),
   mode: reviewModeSchema.optional().default("production"),
@@ -284,7 +288,13 @@ function toReviewInput(input: z.infer<typeof reviewRequestSchema>) {
 }
 
 function clampLimit(limit: unknown) {
-  return Math.min(Number.parseInt(String(limit ?? "10"), 10) || 10, 50);
+  const parsed = Number.parseInt(String(limit ?? "10"), 10);
+
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return 10;
+  }
+
+  return Math.min(parsed, 50);
 }
 
 function writeEvent(

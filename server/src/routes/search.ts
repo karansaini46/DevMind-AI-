@@ -6,7 +6,11 @@ import { authMiddleware } from "../middleware/auth";
 import { asyncHandler } from "../utils/async-handler";
 
 const searchQuerySchema = z.object({
-  q: z.string().trim().min(1, "Query is required"),
+  q: z
+    .string()
+    .trim()
+    .min(1, "Query is required")
+    .max(1000, "Query must be 1,000 characters or fewer"),
 });
 
 interface SearchResultRow {
