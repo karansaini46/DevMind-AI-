@@ -2,6 +2,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { authMiddleware } from "../middleware/auth";
+import { createRateLimiter } from "../middleware/rate-limit";
 import { resolveReviewContext } from "../reviews/language-detection";
 import {
   reviewLanguageInputSchema,
@@ -43,6 +44,13 @@ const filenameByLanguage = {
 } as const;
 
 export const reviewsRouter = Router();
+
+const reviewCreateRateLimiter = createRateLimiter({
+  keyPrefix: "reviews",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  keyByUser: true,
+});
 
 reviewsRouter.use(authMiddleware);
 
@@ -192,6 +200,7 @@ reviewsRouter.get(
 
 reviewsRouter.post(
   "/",
+  reviewCreateRateLimiter,
   asyncHandler(async (request, response) => {
     const input = toReviewInput(reviewRequestSchema.parse(request.body));
     const snippet = await createSnippet(request.user!.id, input);
@@ -219,7 +228,7 @@ reviewsRouter.post(
   }),
 );
 
-reviewsRouter.post("/stream", async (request, response, next) => {
+reviewsRouter.post("/stream", reviewCreateRateLimiter, async (request, response, next) => {
   try {
     const input = toReviewInput(reviewRequestSchema.parse(request.body));
     const snippet = await createSnippet(request.user!.id, input);

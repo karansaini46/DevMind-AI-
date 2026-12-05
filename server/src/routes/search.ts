@@ -3,6 +3,7 @@ import { z } from "zod";
 import { embedQuery } from "../embeddings/service";
 import { prisma } from "../lib/prisma";
 import { authMiddleware } from "../middleware/auth";
+import { createRateLimiter } from "../middleware/rate-limit";
 import { asyncHandler } from "../utils/async-handler";
 
 const searchQuerySchema = z.object({
@@ -25,10 +26,18 @@ interface SearchResultRow {
 
 export const searchRouter = Router();
 
+const searchRateLimiter = createRateLimiter({
+  keyPrefix: "search",
+  windowMs: 60 * 1000,
+  maxRequests: 60,
+  keyByUser: true,
+});
+
 searchRouter.use(authMiddleware);
 
 searchRouter.get(
   "/",
+  searchRateLimiter,
   asyncHandler(async (request, response) => {
     const { q } = searchQuerySchema.parse(request.query);
     const vector = await embedQuery(q);

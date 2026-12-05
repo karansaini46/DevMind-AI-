@@ -4,6 +4,7 @@ import passport from "passport";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { authMiddleware } from "../middleware/auth";
+import { createRateLimiter } from "../middleware/rate-limit";
 import {
   buildGitHubAuthorizationUrl,
   createOAuthState,
@@ -38,8 +39,15 @@ const loginSchema = z.object({
 
 export const authRouter = Router();
 
+const authRateLimiter = createRateLimiter({
+  keyPrefix: "auth",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+});
+
 authRouter.post(
   "/register",
+  authRateLimiter,
   asyncHandler(async (request, response) => {
     const input = registerSchema.parse(request.body);
     const email = input.email.toLowerCase();
@@ -72,6 +80,7 @@ authRouter.post(
 
 authRouter.post(
   "/login",
+  authRateLimiter,
   asyncHandler(async (request, response) => {
     const input = loginSchema.parse(request.body);
     const email = input.email.toLowerCase();
@@ -101,6 +110,7 @@ authRouter.post(
 
 authRouter.post(
   "/refresh",
+  authRateLimiter,
   asyncHandler(async (request, response) => {
     const refreshToken = request.cookies.refreshToken as string | undefined;
 
