@@ -1,15 +1,21 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { prisma } from "../lib/prisma";
-import { chunkCode, embedAndStore } from "../embeddings/service";
+import { chunkCode, embedAndStore, embedQuery } from "../embeddings/service";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
 
-vi.mock("../lib/prisma", () => ({
-  prisma: {
-    $executeRaw: vi.fn(),
-  },
-}));
+vi.mock("../lib/prisma", () => {
+  const executeRaw = vi.fn();
+  return {
+    prisma: {
+      $executeRaw: executeRaw,
+      $transaction: vi.fn(async (callback: (tx: { $executeRaw: typeof executeRaw }) => Promise<void>) =>
+        callback({ $executeRaw: executeRaw }),
+      ),
+    },
+  };
+});
 
 vi.mock("../utils/env", () => ({
   env: {
@@ -18,6 +24,7 @@ vi.mock("../utils/env", () => ({
 }));
 
 const executeRaw = prisma.$executeRaw as unknown as Mock;
+const transactionMock = prisma.$transaction as unknown as Mock;
 
 describe("embedding service", () => {
   beforeEach(() => {
@@ -42,11 +49,30 @@ describe("embedding service", () => {
     expect(chunks[0].slice(-50)).toBe(chunks[1].slice(0, 50));
   });
 
-  it("stores one vector per chunk", async () => {
+  it("stores one vector per chunk inside a transaction", async () => {
     await embedAndStore("snippet-1", "a".repeat(950));
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect(transactionMock).toHaveBeenCalledTimes(1);
+    expect(executeRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it("maps upstream rate limits and outages to AppError", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      json: vi.fn().mockResolvedValue({ error: { message: "quota exceeded" } }),
+    });
+
+    await expect(embedQuery("test")).rejects.toMatchObject({ statusCode: 429 });
+
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: vi.fn().mockResolvedValue({}),
+    });
+
+    await expect(embedQuery("test")).rejects.toMatchObject({ statusCode: 503 });
   });
 
   it("requests the current Gemini model with 768-dimensional output", async () => {
