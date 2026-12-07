@@ -11,10 +11,11 @@ import { encryptGitHubAccessToken } from "../utils/github-token-crypto";
 vi.mock("../lib/prisma", () => ({
   prisma: {
     user: {
-      findFirst: vi.fn(),
+      findMany: vi.fn(),
     },
     codeSnippet: {
       create: vi.fn(),
+      delete: vi.fn(),
     },
   },
 }));
@@ -30,8 +31,9 @@ vi.mock("../services/github-repositories", () => ({
   getRepositoryFileContent: vi.fn(),
 }));
 
-const userFindFirst = prisma.user.findFirst as unknown as Mock;
+const userFindMany = prisma.user.findMany as unknown as Mock;
 const codeSnippetCreate = prisma.codeSnippet.create as unknown as Mock;
+const codeSnippetDelete = prisma.codeSnippet.delete as unknown as Mock;
 const enqueueReviewJobMock = enqueueReviewJob as unknown as Mock;
 const hasReviewJobMock = hasReviewJob as unknown as Mock;
 const getRepositoryFileContentMock =
@@ -40,11 +42,16 @@ const getRepositoryFileContentMock =
 describe("GitHub webhooks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    userFindFirst.mockResolvedValue({
-      id: "user-1",
-      githubAccessToken: encryptGitHubAccessToken("token"),
-    });
+    userFindMany.mockResolvedValue([
+      {
+        id: "user-1",
+        githubAccessToken: encryptGitHubAccessToken("token"),
+      },
+    ]);
     codeSnippetCreate.mockResolvedValue({
+      id: "snippet-1",
+    });
+    codeSnippetDelete.mockResolvedValue({
       id: "snippet-1",
     });
     hasReviewJobMock.mockResolvedValue(false);
@@ -59,7 +66,7 @@ describe("GitHub webhooks", () => {
       .send(JSON.stringify(buildPayload()));
 
     expect(response.status).toBe(401);
-    expect(userFindFirst).not.toHaveBeenCalled();
+    expect(userFindMany).not.toHaveBeenCalled();
   });
 
   it("queues each supported changed file once", async () => {
@@ -98,7 +105,59 @@ describe("GitHub webhooks", () => {
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ queued: 0 });
-    expect(userFindFirst).not.toHaveBeenCalled();
+    expect(userFindMany).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for invalid JSON payloads", async () => {
+    const body = "{invalid-json";
+    const response = await request(app)
+      .post("/webhooks/github")
+      .set("Content-Type", "application/json")
+      .set("X-GitHub-Event", "push")
+      .set("X-GitHub-Delivery", "delivery-2")
+      .set("X-Hub-Signature-256", sign(body))
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(userFindMany).not.toHaveBeenCalled();
+  });
+
+  it("ignores branch deletion pushes", async () => {
+    const body = JSON.stringify(
+      buildPayload({
+        after: "0000000000000000000000000000000000000000",
+        deleted: true,
+      }),
+    );
+    const response = await request(app)
+      .post("/webhooks/github")
+      .set("Content-Type", "application/json")
+      .set("X-GitHub-Event", "push")
+      .set("X-GitHub-Delivery", "delivery-3")
+      .set("X-Hub-Signature-256", sign(body))
+      .send(body);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ queued: 0 });
+    expect(userFindMany).not.toHaveBeenCalled();
+  });
+
+  it("cleans up the created snippet when queueing fails", async () => {
+    enqueueReviewJobMock.mockRejectedValueOnce(new Error("redis unavailable"));
+    const body = JSON.stringify(buildPayload());
+    const response = await request(app)
+      .post("/webhooks/github")
+      .set("Content-Type", "application/json")
+      .set("X-GitHub-Event", "push")
+      .set("X-GitHub-Delivery", "delivery-4")
+      .set("X-Hub-Signature-256", sign(body))
+      .send(body);
+
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({ queued: 0 });
+    expect(codeSnippetDelete).toHaveBeenCalledWith({
+      where: { id: "snippet-1" },
+    });
   });
 });
 

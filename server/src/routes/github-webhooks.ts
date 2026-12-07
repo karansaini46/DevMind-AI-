@@ -3,9 +3,11 @@ import {
   timingSafeEqual,
 } from "crypto";
 import { Router } from "express";
+import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { enqueueReviewJob, hasReviewJob } from "../jobs/reviewQueue";
 import { getRepositoryFileContent } from "../services/github-repositories";
+import { AppError } from "../utils/app-error";
 import { asyncHandler } from "../utils/async-handler";
 import { env } from "../utils/env";
 import { decryptGitHubAccessToken } from "../utils/github-token-crypto";
@@ -23,16 +25,23 @@ const supportedLanguages = {
 
 const maxFileBytes = 100 * 1024;
 
-interface PushPayload {
-  after: string;
-  repository: {
-    full_name: string;
-  };
-  commits: Array<{
-    added?: string[];
-    modified?: string[];
-  }>;
-}
+const pushPayloadSchema = z.object({
+  after: z.string().min(1),
+  deleted: z.boolean().optional(),
+  repository: z.object({
+    full_name: z.string().min(1),
+  }),
+  commits: z
+    .array(
+      z.object({
+        added: z.array(z.string()).optional(),
+        modified: z.array(z.string()).optional(),
+      }),
+    )
+    .default([]),
+});
+
+type PushPayload = z.infer<typeof pushPayloadSchema>;
 
 export const githubWebhooksRouter = Router();
 
@@ -66,38 +75,77 @@ githubWebhooksRouter.post(
       return;
     }
 
-    const payload = JSON.parse(rawBody.toString("utf8")) as PushPayload;
-    const user = await prisma.user.findFirst({
-      where: {
-        connectedRepo: {
-          equals: payload.repository.full_name,
-          mode: "insensitive",
-        },
-      },
-    });
+    const payload = parsePushPayload(rawBody);
 
-    if (!user?.githubAccessToken) {
+    if (payload.deleted || /^0+$/.test(payload.after)) {
       response.status(200).json({
         queued: 0,
       });
       return;
     }
 
-    const accessToken = decryptGitHubAccessToken(user.githubAccessToken);
-    const paths = getChangedCodePaths(payload);
-    const queued = await queueChangedFiles({
-      accessToken,
-      deliveryId,
-      payload,
-      paths,
-      userId: user.id,
+    const users = await prisma.user.findMany({
+      where: {
+        connectedRepo: {
+          equals: payload.repository.full_name,
+          mode: "insensitive",
+        },
+        githubAccessToken: {
+          not: null,
+        },
+      },
     });
+
+    if (!users.length) {
+      response.status(200).json({
+        queued: 0,
+      });
+      return;
+    }
+
+    const paths = getChangedCodePaths(payload);
+
+    if (!paths.length) {
+      response.status(200).json({
+        queued: 0,
+      });
+      return;
+    }
+
+    let queued = 0;
+
+    for (const user of users) {
+      if (!user.githubAccessToken) {
+        continue;
+      }
+
+      const accessToken = decryptGitHubAccessToken(user.githubAccessToken);
+      queued += await queueChangedFiles({
+        accessToken,
+        deliveryId,
+        payload,
+        paths,
+        userId: user.id,
+      });
+    }
 
     response.status(202).json({
       queued,
     });
   }),
 );
+
+function parsePushPayload(rawBody: Buffer): PushPayload {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(rawBody.toString("utf8"));
+  } catch {
+    throw new AppError("Invalid webhook payload", 400);
+  }
+
+  return pushPayloadSchema.parse(parsed);
+}
 
 function isValidSignature(rawBody: Buffer, signatureHeader: string | undefined) {
   if (!signatureHeader) {
@@ -148,7 +196,7 @@ async function queueChangedFiles(input: {
         return false;
       }
 
-      const jobId = `${input.deliveryId}-${hashPath(path)}`;
+      const jobId = `${input.userId}-${input.deliveryId}-${hashPath(path)}`;
 
       if (await hasReviewJob(jobId)) {
         return false;
@@ -175,20 +223,25 @@ async function queueChangedFiles(input: {
         },
       });
 
-      await enqueueReviewJob(
-        {
-          snippetId: snippet.id,
-          code,
-          language,
-          filename: path,
-          userId: input.userId,
-          commitSha: input.payload.after,
-          repoFullName: input.payload.repository.full_name,
-        },
-        {
-          jobId,
-        },
-      );
+      try {
+        await enqueueReviewJob(
+          {
+            snippetId: snippet.id,
+            code,
+            language,
+            filename: path,
+            userId: input.userId,
+            commitSha: input.payload.after,
+            repoFullName: input.payload.repository.full_name,
+          },
+          {
+            jobId,
+          },
+        );
+      } catch (error) {
+        await prisma.codeSnippet.delete({ where: { id: snippet.id } }).catch(() => undefined);
+        throw error;
+      }
 
       return true;
     }),
