@@ -6,6 +6,7 @@ import {
   createRepositoryWebhook,
   deleteRepositoryWebhook,
 } from "../services/github-repositories";
+import { AppError } from "../utils/app-error";
 import { encryptGitHubAccessToken } from "../utils/github-token-crypto";
 import { signAccessToken } from "../utils/tokens";
 
@@ -82,6 +83,34 @@ describe("settings routes", () => {
 
     expect(response.status).toBe(204);
     expect(deleteRepositoryWebhookMock).toHaveBeenCalled();
+    expect(userUpdate).toHaveBeenCalledWith({
+      where: {
+        id: "user-1",
+      },
+      data: {
+        connectedRepo: null,
+        webhookId: null,
+      },
+    });
+  });
+
+  it("clears the repository even when the GitHub webhook is already missing", async () => {
+    userFindUnique.mockResolvedValue(
+      buildUser({
+        connectedRepo: "person/project",
+        webhookId: "42",
+      }),
+    );
+    deleteRepositoryWebhookMock.mockRejectedValueOnce(
+      new AppError("Repository not found or not accessible", 404),
+    );
+    userUpdate.mockResolvedValue({});
+
+    const response = await request(app)
+      .delete("/settings/disconnect-repo")
+      .set("Authorization", `Bearer ${buildToken()}`);
+
+    expect(response.status).toBe(204);
     expect(userUpdate).toHaveBeenCalledWith({
       where: {
         id: "user-1",

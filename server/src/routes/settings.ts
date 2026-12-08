@@ -83,18 +83,30 @@ settingsRouter.post(
       webhookUrl: env.WEBHOOK_URL,
       secret: env.GITHUB_WEBHOOK_SECRET,
     });
-    const updatedUser = await prisma.user.update({
-      where: {
-        id: user.id,
-      },
-      data: {
-        connectedRepo: input.repoFullName,
+
+    let updatedUser;
+
+    try {
+      updatedUser = await prisma.user.update({
+        where: {
+          id: user.id,
+        },
+        data: {
+          connectedRepo: input.repoFullName,
+          webhookId: String(webhook.id),
+        },
+        select: {
+          connectedRepo: true,
+        },
+      });
+    } catch (error) {
+      await deleteRepositoryWebhook({
+        accessToken,
+        repoFullName: input.repoFullName,
         webhookId: String(webhook.id),
-      },
-      select: {
-        connectedRepo: true,
-      },
-    });
+      }).catch(() => undefined);
+      throw error;
+    }
 
     response.status(201).json({
       connectedRepo: updatedUser.connectedRepo,
@@ -115,21 +127,32 @@ settingsRouter.delete(
       throw new AppError("User not found", 404);
     }
 
-    if (!user.connectedRepo || !user.webhookId) {
+    if (!user.connectedRepo) {
       response.status(204).send();
       return;
     }
 
-    if (!user.githubAccessToken) {
-      throw new AppError("Reconnect GitHub before removing the repository", 409);
+    if (user.webhookId) {
+      if (!user.githubAccessToken) {
+        throw new AppError("Reconnect GitHub before removing the repository", 409);
+      }
+
+      const accessToken = decryptGitHubAccessToken(user.githubAccessToken);
+
+      try {
+        await deleteRepositoryWebhook({
+          accessToken,
+          repoFullName: user.connectedRepo,
+          webhookId: user.webhookId,
+        });
+      } catch (error) {
+        // Allow disconnecting even if the webhook or repository was already removed on GitHub.
+        if (!(error instanceof AppError && error.statusCode === 404)) {
+          throw error;
+        }
+      }
     }
 
-    const accessToken = decryptGitHubAccessToken(user.githubAccessToken);
-    await deleteRepositoryWebhook({
-      accessToken,
-      repoFullName: user.connectedRepo,
-      webhookId: user.webhookId,
-    });
     await prisma.user.update({
       where: {
         id: user.id,

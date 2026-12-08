@@ -1,6 +1,7 @@
 import { AppError } from "../utils/app-error";
 
 const githubApiBaseUrl = "https://api.github.com";
+const githubRequestTimeoutMs = 15_000;
 
 interface GitHubWebhook {
   id: number;
@@ -70,14 +71,21 @@ export async function getRepositoryFileContent(input: {
   path: string;
   maxBytes: number;
 }) {
-  const response = await fetch(
-    `${githubApiBaseUrl}/repos/${input.repoFullName}/contents/${encodePath(
-      input.path,
-    )}?ref=${encodeURIComponent(input.ref)}`,
-    {
-      headers: buildHeaders(input.accessToken, "application/vnd.github.raw+json"),
-    },
-  );
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${githubApiBaseUrl}/repos/${input.repoFullName}/contents/${encodePath(
+        input.path,
+      )}?ref=${encodeURIComponent(input.ref)}`,
+      {
+        headers: buildHeaders(input.accessToken, "application/vnd.github.raw+json"),
+        signal: AbortSignal.timeout(githubRequestTimeoutMs),
+      },
+    );
+  } catch (error) {
+    throw mapGitHubNetworkError(error);
+  }
 
   if (response.status === 404) {
     return null;
@@ -104,11 +112,18 @@ async function githubRequest<T>(input: {
   path: string;
   body?: Record<string, unknown>;
 }) {
-  const response = await fetch(`${githubApiBaseUrl}${input.path}`, {
-    method: input.method,
-    headers: buildHeaders(input.accessToken, "application/vnd.github+json"),
-    body: input.body ? JSON.stringify(input.body) : undefined,
-  });
+  let response: Response;
+
+  try {
+    response = await fetch(`${githubApiBaseUrl}${input.path}`, {
+      method: input.method,
+      headers: buildHeaders(input.accessToken, "application/vnd.github+json"),
+      body: input.body ? JSON.stringify(input.body) : undefined,
+      signal: AbortSignal.timeout(githubRequestTimeoutMs),
+    });
+  } catch (error) {
+    throw mapGitHubNetworkError(error);
+  }
 
   if (!response.ok) {
     throw mapGitHubError(response.status);
@@ -144,6 +159,14 @@ function mapGitHubError(status: number) {
 
   if (status === 404) {
     return new AppError("Repository not found or not accessible", 404);
+  }
+
+  return new AppError("GitHub request failed", 502);
+}
+
+function mapGitHubNetworkError(error: unknown) {
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return new AppError("GitHub request timed out", 504);
   }
 
   return new AppError("GitHub request failed", 502);

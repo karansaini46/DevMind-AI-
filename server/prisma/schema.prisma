@@ -24,6 +24,8 @@ model User {
   updatedAt         DateTime      @updatedAt
   snippets          CodeSnippet[]
   reviews           Review[]
+
+  @@index([connectedRepo])
 }
 
 model CodeSnippet {
