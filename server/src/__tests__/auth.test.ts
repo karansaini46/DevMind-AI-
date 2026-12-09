@@ -35,6 +35,8 @@ function baseUser() {
     githubAccessToken: null,
     githubUsername: null,
     githubAvatarUrl: null,
+    connectedRepo: null,
+    webhookId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -93,7 +95,7 @@ describe("auth routes", () => {
     expect(response.headers["set-cookie"]?.[0]).toContain("refreshToken=");
   });
 
-  it("refreshes an access token from the refresh cookie", async () => {
+  it("refreshes an access token and rotates the refresh cookie", async () => {
     const user = buildUser();
     userFindUnique.mockResolvedValueOnce(user);
     const refreshToken = signRefreshToken(user);
@@ -104,6 +106,16 @@ describe("auth routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.accessToken).toEqual(expect.any(String));
+    expect(response.headers["set-cookie"]?.[0]).toContain("refreshToken=");
+  });
+
+  it("rejects invalid refresh cookies with 401", async () => {
+    const response = await request(app)
+      .post("/auth/refresh")
+      .set("Cookie", ["refreshToken=not-a-valid-jwt"]);
+
+    expect(response.status).toBe(401);
+    expect(response.headers["set-cookie"]?.[0]).toContain("refreshToken=;");
   });
 
   it("clears the refresh cookie on logout", async () => {

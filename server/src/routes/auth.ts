@@ -118,14 +118,25 @@ authRouter.post(
       throw new AppError("Refresh token is required", 401);
     }
 
-    const payload = verifyRefreshToken(refreshToken);
+    let payload;
+
+    try {
+      payload = verifyRefreshToken(refreshToken);
+    } catch {
+      clearRefreshTokenCookie(response);
+      throw new AppError("Refresh token is invalid", 401);
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: payload.id },
     });
 
     if (!user) {
+      clearRefreshTokenCookie(response);
       throw new AppError("Refresh token is invalid", 401);
     }
+
+    setRefreshTokenCookie(response, signRefreshToken(user));
 
     response.status(200).json({
       accessToken: signAccessToken(user),
@@ -176,8 +187,13 @@ authRouter.post("/github/connect", authMiddleware, (request, response) => {
 });
 
 authRouter.get("/github/callback", (request, response, next) => {
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
+    redirectWithOAuthError(response, "github_not_configured");
+    return;
+  }
+
   if (request.query.error) {
-    redirectWithOAuthError(response, String(request.query.error));
+    redirectWithOAuthError(response, mapOAuthQueryError(String(request.query.error)));
     return;
   }
 
@@ -217,11 +233,11 @@ authRouter.get("/github/callback", (request, response, next) => {
         setRefreshTokenCookie(response, signRefreshToken(user));
 
         const redirectUrl = new URL("/auth/success", env.CLIENT_URL);
-        redirectUrl.searchParams.set("token", accessToken);
+        redirectUrl.hash = `token=${encodeURIComponent(accessToken)}`;
         response.redirect(redirectUrl.toString());
       } catch (callbackError) {
         if (callbackError instanceof AppError) {
-          redirectWithOAuthError(response, callbackError.message);
+          redirectWithOAuthError(response, mapOAuthAppError(callbackError));
           return;
         }
 
@@ -237,8 +253,24 @@ function ensureGitHubConfigured() {
   }
 }
 
-function redirectWithOAuthError(response: Response, error: string) {
+function mapOAuthQueryError(rawError: string) {
+  return rawError === "access_denied" ? "access_denied" : "github_auth_failed";
+}
+
+function mapOAuthAppError(error: AppError) {
+  if (error.statusCode === 404) {
+    return "user_not_found";
+  }
+
+  if (error.statusCode === 409) {
+    return "account_conflict";
+  }
+
+  return "github_auth_failed";
+}
+
+function redirectWithOAuthError(response: Response, errorCode: string) {
   const redirectUrl = new URL("/login", env.CLIENT_URL);
-  redirectUrl.searchParams.set("oauthError", error);
+  redirectUrl.searchParams.set("oauthError", errorCode);
   response.redirect(redirectUrl.toString());
 }
