@@ -108,12 +108,14 @@ export function isServiceUnavailableError(error: unknown) {
     message?: string;
     response?: { status?: number };
   };
+  const message = candidate.message?.toLowerCase() ?? "";
 
   return (
     candidate.status === 503 ||
     candidate.statusCode === 503 ||
     candidate.response?.status === 503 ||
-    candidate.message?.includes("high demand") === true ||
-    candidate.message?.includes("UNAVAILABLE") === true
+    message.includes("high demand") ||
+    message.includes("unavailable") ||
+    message.includes("overloaded")
   );
 }

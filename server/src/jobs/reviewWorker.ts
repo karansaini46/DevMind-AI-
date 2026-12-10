@@ -1,4 +1,5 @@
-import { Worker } from "bullmq";
+import { UnrecoverableError, Worker } from "bullmq";
+import { ZodError } from "zod";
 import { prisma } from "../lib/prisma";
 import {
   createCompletedReview,
@@ -8,6 +9,7 @@ import {
 import { resolveReviewContext } from "../reviews/language-detection";
 import { createCommitComment } from "../services/github-repositories";
 import { publishAutoReview } from "../services/review-events";
+import { AppError } from "../utils/app-error";
 import { decryptGitHubAccessToken } from "../utils/github-token-crypto";
 import { getRedisConnectionOptions } from "./redis";
 import { reviewQueueName, type ReviewJobData } from "./reviewQueue";
@@ -67,7 +69,22 @@ export function startReviewWorker() {
         mode: "production" as const,
         contexts: resolved.contexts,
       };
-      const { markdown, review: reviewResult, usage } = await createCompletedReview(input);
+      let completed;
+
+      try {
+        completed = await createCompletedReview(input);
+      } catch (error) {
+        if (
+          error instanceof ZodError ||
+          (error instanceof AppError && error.message === "Review service is not configured")
+        ) {
+          throw new UnrecoverableError(error.message);
+        }
+
+        throw error;
+      }
+
+      const { markdown, review: reviewResult, usage } = completed;
       const review = await createStoredReview({
         snippetId: job.data.snippetId,
         userId: job.data.userId,

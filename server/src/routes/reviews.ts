@@ -138,18 +138,38 @@ reviewsRouter.get("/auto/events", (request, response) => {
   response.flushHeaders();
   response.write(": connected\n\n");
 
+  let closed = false;
+  const cleanup = () => {
+    if (closed) {
+      return;
+    }
+
+    closed = true;
+    clearInterval(heartbeat);
+    unsubscribe();
+    if (!response.writableEnded) {
+      response.end();
+    }
+  };
+
   const unsubscribe = subscribeToAutoReviews(request.user!.id, (review) => {
+    if (closed || response.writableEnded || response.destroyed) {
+      return;
+    }
+
     writeEvent(response, "review", review);
   });
   const heartbeat = setInterval(() => {
+    if (closed || response.writableEnded || response.destroyed) {
+      cleanup();
+      return;
+    }
+
     response.write(": keep-alive\n\n");
   }, 25_000);
 
-  request.on("close", () => {
-    clearInterval(heartbeat);
-    unsubscribe();
-    response.end();
-  });
+  request.on("close", cleanup);
+  response.on("error", cleanup);
 });
 
 reviewsRouter.get(
@@ -203,8 +223,8 @@ reviewsRouter.post(
   reviewCreateRateLimiter,
   asyncHandler(async (request, response) => {
     const input = toReviewInput(reviewRequestSchema.parse(request.body));
-    const snippet = await createSnippet(request.user!.id, input);
     const { markdown, review: reviewResult, usage } = await createCompletedReview(input);
+    const snippet = await createSnippet(request.user!.id, input);
     const review = await createStoredReview({
       snippetId: snippet.id,
       userId: request.user!.id,
@@ -229,10 +249,37 @@ reviewsRouter.post(
 );
 
 reviewsRouter.post("/stream", reviewCreateRateLimiter, async (request, response, next) => {
+  let input;
+
   try {
-    const input = toReviewInput(reviewRequestSchema.parse(request.body));
-    const snippet = await createSnippet(request.user!.id, input);
+    input = toReviewInput(reviewRequestSchema.parse(request.body));
+  } catch (error) {
+    next(error);
+    return;
+  }
+
+  response.setHeader("Content-Type", "text/event-stream");
+  response.setHeader("Cache-Control", "no-cache");
+  response.setHeader("Connection", "keep-alive");
+  response.setHeader("X-Accel-Buffering", "no");
+  response.flushHeaders();
+  response.write(": connected\n\n");
+
+  let disconnected = false;
+  const onClose = () => {
+    disconnected = true;
+  };
+  request.on("close", onClose);
+
+  const heartbeat = setInterval(() => {
+    if (!disconnected && !response.writableEnded && !response.destroyed) {
+      response.write(": keep-alive\n\n");
+    }
+  }, 15_000);
+
+  try {
     const { markdown, review: reviewResult, usage } = await createCompletedReview(input);
+    const snippet = await createSnippet(request.user!.id, input);
     const review = await createStoredReview({
       snippetId: snippet.id,
       userId: request.user!.id,
@@ -243,35 +290,31 @@ reviewsRouter.post("/stream", reviewCreateRateLimiter, async (request, response,
     });
     const searchIndexed = await indexSnippet(snippet.id, input.code);
 
-    response.setHeader("Content-Type", "text/event-stream");
-    response.setHeader("Cache-Control", "no-cache");
-    response.setHeader("Connection", "keep-alive");
-    response.setHeader("X-Accel-Buffering", "no");
-    response.flushHeaders();
-
-    writeEvent(response, "message", markdown);
-    writeEvent(response, "result", {
-      reviewId: review.id,
-      snippetId: snippet.id,
-      filename: input.filename,
-      language: input.language,
-      review: reviewResult,
-      markdown,
-      usage,
-    });
-    writeEvent(response, "indexing", { searchIndexed });
-    response.write("data: [DONE]\n\n");
-    response.end();
-  } catch (error) {
-    if (!response.headersSent) {
-      next(error);
-      return;
+    if (!disconnected && !response.writableEnded && !response.destroyed) {
+      writeEvent(response, "message", markdown);
+      writeEvent(response, "result", {
+        reviewId: review.id,
+        snippetId: snippet.id,
+        filename: input.filename,
+        language: input.language,
+        review: reviewResult,
+        markdown,
+        usage,
+      });
+      writeEvent(response, "indexing", { searchIndexed });
+      response.write("data: [DONE]\n\n");
+      response.end();
     }
-
-    writeEvent(response, "error", {
-      message: toClientMessage(error),
-    });
-    response.end();
+  } catch (error) {
+    if (!disconnected && !response.writableEnded && !response.destroyed) {
+      writeEvent(response, "error", {
+        message: toClientMessage(error),
+      });
+      response.end();
+    }
+  } finally {
+    clearInterval(heartbeat);
+    request.off("close", onClose);
   }
 });
 

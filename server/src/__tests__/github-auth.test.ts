@@ -41,6 +41,8 @@ function buildUser(overrides = {}) {
     githubAccessToken: null,
     githubUsername: null,
     githubAvatarUrl: null,
+    connectedRepo: null,
+    webhookId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
