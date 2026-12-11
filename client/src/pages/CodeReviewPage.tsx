@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "
 import { useNavigate } from "react-router-dom";
 import { ReviewCockpit } from "../components/review/ReviewCockpit";
 import {
-  API_URL,
   parseApiError,
   type ManualReviewSummary,
   type ReviewMode,
   type ReviewResponse,
 } from "../lib/api";
+import { authorizedFetch } from "../lib/authorized-fetch";
 import {
   getEditorLanguage,
   getLanguageExtensions,
@@ -17,7 +17,7 @@ import { getPreferredReviewMode } from "../lib/onboarding";
 import { useAuthStore } from "../store/auth-store";
 
 export function CodeReviewPage() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [language, setLanguage] = useState<Language>("auto");
@@ -34,7 +34,7 @@ export function CodeReviewPage() {
   const extensions = useMemo(() => getLanguageExtensions(editorLanguage), [editorLanguage]);
 
   useEffect(() => {
-    if (!token) {
+    if (!isAuthenticated) {
       setIsLoadingHistory(false);
       return;
     }
@@ -46,10 +46,7 @@ export function CodeReviewPage() {
       setHistoryError(null);
 
       try {
-        const response = await fetch(`${API_URL}/reviews/history?limit=12`, {
-          headers: { Authorization: `Bearer ${token}` },
-          credentials: "include",
-        });
+        const response = await authorizedFetch("/reviews/history?limit=12");
 
         if (!response.ok) {
           throw new Error(await parseApiError(response));
@@ -78,7 +75,7 @@ export function CodeReviewPage() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [isAuthenticated]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,7 +85,7 @@ export function CodeReviewPage() {
       return;
     }
 
-    if (!token) {
+    if (!isAuthenticated) {
       setError("Authentication required");
       return;
     }
@@ -98,13 +95,11 @@ export function CodeReviewPage() {
     setIsReviewing(true);
 
     try {
-      const response = await fetch(`${API_URL}/reviews`, {
+      const response = await authorizedFetch("/reviews", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         },
-        credentials: "include",
         body: JSON.stringify({ code, language, filename, mode }),
       });
 

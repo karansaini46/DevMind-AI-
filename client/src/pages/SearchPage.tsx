@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
-import { API_URL, parseApiError, type SearchResult } from "../lib/api";
+import { parseApiError, type SearchResult } from "../lib/api";
+import { authorizedFetch } from "../lib/authorized-fetch";
 import { useAuthStore } from "../store/auth-store";
 
 export function SearchPage() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +21,7 @@ export function SearchPage() {
       return;
     }
 
-    if (!token) {
+    if (!isAuthenticated) {
       setError("Authentication required");
       return;
     }
@@ -30,10 +31,7 @@ export function SearchPage() {
     setIsLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/search?q=${encodeURIComponent(query.trim())}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: "include",
-      });
+      const response = await authorizedFetch(`/search?q=${encodeURIComponent(query.trim())}`);
 
       if (!response.ok) {
         throw new Error(await parseApiError(response));

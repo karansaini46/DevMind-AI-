@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
-import { API_URL, parseApiError, type ManualReviewSummary } from "../lib/api";
+import { parseApiError, type ManualReviewSummary } from "../lib/api";
+import { authorizedFetch } from "../lib/authorized-fetch";
 import { useAuthStore } from "../store/auth-store";
 
 export function SnippetsPage() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const [reviews, setReviews] = useState<ManualReviewSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!token) {
+    if (!isAuthenticated) {
+      setIsLoading(false);
       return;
     }
 
@@ -22,10 +24,7 @@ export function SnippetsPage() {
       setError(null);
 
       try {
-        const response = await fetch(`${API_URL}/reviews/history?limit=50`, {
-          headers: { Authorization: `Bearer ${token}` },
-          credentials: "include",
-        });
+        const response = await authorizedFetch("/reviews/history?limit=50");
 
         if (!response.ok) {
           throw new Error(await parseApiError(response));
@@ -52,7 +51,7 @@ export function SnippetsPage() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [isAuthenticated]);
 
   const snippets = useMemo(() => {
     const seen = new Set<string>();

@@ -4,11 +4,11 @@ import { EmptyState } from "../components/EmptyState";
 import { RecentReviewCard } from "../components/RecentReviewCard";
 import { RiskBadge } from "../components/RiskBadge";
 import {
-  API_URL,
   parseApiError,
   type AutoReview,
   type ManualReviewSummary,
 } from "../lib/api";
+import { authorizedFetch } from "../lib/authorized-fetch";
 import {
   getRiskLevel,
   getStoredProductionScore,
@@ -18,7 +18,7 @@ import {
 import { useAuthStore } from "../store/auth-store";
 
 export function DashboardPage() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const user = useAuthStore((state) => state.user);
   const [manualReviews, setManualReviews] = useState<ManualReviewSummary[]>([]);
   const [autoReviews, setAutoReviews] = useState<AutoReview[]>([]);
@@ -27,7 +27,8 @@ export function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!token) {
+    if (!isAuthenticated) {
+      setIsLoading(false);
       return;
     }
 
@@ -39,19 +40,13 @@ export function DashboardPage() {
 
       try {
         const [historyResponse, autoResponse, repositoryResponse] = await Promise.all([
-          fetch(`${API_URL}/reviews/history?limit=50`, {
-            headers: { Authorization: `Bearer ${token}` },
-            credentials: "include",
+          authorizedFetch("/reviews/history?limit=50", {
             signal: controller.signal,
           }),
-          fetch(`${API_URL}/reviews/auto?limit=10`, {
-            headers: { Authorization: `Bearer ${token}` },
-            credentials: "include",
+          authorizedFetch("/reviews/auto?limit=10", {
             signal: controller.signal,
           }),
-          fetch(`${API_URL}/settings/repository`, {
-            headers: { Authorization: `Bearer ${token}` },
-            credentials: "include",
+          authorizedFetch("/settings/repository", {
             signal: controller.signal,
           }),
         ]);
@@ -88,9 +83,7 @@ export function DashboardPage() {
 
     async function subscribeToAutoReviews() {
       try {
-        const response = await fetch(`${API_URL}/reviews/auto/events`, {
-          headers: { Authorization: `Bearer ${token}` },
-          credentials: "include",
+        const response = await authorizedFetch("/reviews/auto/events", {
           signal: controller.signal,
         });
 
@@ -110,7 +103,7 @@ export function DashboardPage() {
     void subscribeToAutoReviews();
 
     return () => controller.abort();
-  }, [token]);
+  }, [isAuthenticated]);
 
   const dashboard = useMemo(() => {
     const scoredReviews = manualReviews.map((review) => ({

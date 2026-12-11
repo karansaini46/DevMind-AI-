@@ -2,19 +2,20 @@ import CodeMirror from "@uiw/react-codemirror";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
-import { API_URL, parseApiError, type Snippet } from "../lib/api";
+import { parseApiError, type Snippet } from "../lib/api";
+import { authorizedFetch } from "../lib/authorized-fetch";
 import { getLanguageExtensions } from "../lib/code-editor";
 import { useAuthStore } from "../store/auth-store";
 
 export function SnippetDetailPage() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const { snippetId } = useParams();
   const [snippet, setSnippet] = useState<Snippet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!token || !snippetId) {
+    if (!isAuthenticated || !snippetId) {
       setError("Snippet is unavailable");
       setIsLoading(false);
       return;
@@ -24,10 +25,7 @@ export function SnippetDetailPage() {
 
     async function loadSnippet() {
       try {
-        const response = await fetch(`${API_URL}/snippets/${snippetId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          credentials: "include",
-        });
+        const response = await authorizedFetch(`/snippets/${snippetId}`);
 
         if (!response.ok) {
           throw new Error(await parseApiError(response));
@@ -54,7 +52,7 @@ export function SnippetDetailPage() {
     return () => {
       active = false;
     };
-  }, [snippetId, token]);
+  }, [isAuthenticated, snippetId]);
 
   const extensions = useMemo(
     () => getLanguageExtensions(snippet?.language ?? "other"),

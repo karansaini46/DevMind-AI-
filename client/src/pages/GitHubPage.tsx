@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { EmptyState } from "../components/EmptyState";
-import { API_URL, parseApiError } from "../lib/api";
+import { parseApiError } from "../lib/api";
+import { authorizedFetch } from "../lib/authorized-fetch";
 import { useAuthStore } from "../store/auth-store";
 
 /** Accepts a full GitHub URL or owner/repo string and returns the owner/repo format. */
@@ -15,7 +16,7 @@ function extractRepoFullName(input: string): string {
 }
 
 export function GitHubPage() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const user = useAuthStore((state) => state.user);
   const [connectedRepo, setConnectedRepo] = useState<string | null>(null);
   const [repoFullName, setRepoFullName] = useState("");
@@ -25,7 +26,8 @@ export function GitHubPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) {
+    if (!isAuthenticated) {
+      setIsLoading(false);
       return;
     }
 
@@ -36,10 +38,7 @@ export function GitHubPage() {
       setError(null);
 
       try {
-        const response = await fetch(`${API_URL}/settings/repository`, {
-          headers: { Authorization: `Bearer ${token}` },
-          credentials: "include",
-        });
+        const response = await authorizedFetch("/settings/repository");
 
         if (!response.ok) {
           throw new Error(await parseApiError(response));
@@ -66,10 +65,10 @@ export function GitHubPage() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [isAuthenticated]);
 
   async function handleConnectGitHub() {
-    if (!token) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -77,10 +76,8 @@ export function GitHubPage() {
     setError(null);
 
     try {
-      const response = await fetch(`${API_URL}/auth/github/connect`, {
+      const response = await authorizedFetch("/auth/github/connect", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: "include",
       });
 
       if (!response.ok) {
@@ -98,7 +95,7 @@ export function GitHubPage() {
   async function handleConnectRepository(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!token || !repoFullName.trim()) {
+    if (!isAuthenticated || !repoFullName.trim()) {
       return;
     }
 
@@ -106,13 +103,11 @@ export function GitHubPage() {
     setError(null);
 
     try {
-      const response = await fetch(`${API_URL}/settings/connect-repo`, {
+      const response = await authorizedFetch("/settings/connect-repo", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         },
-        credentials: "include",
         body: JSON.stringify({ repoFullName: extractRepoFullName(repoFullName) }),
       });
 
@@ -131,7 +126,7 @@ export function GitHubPage() {
   }
 
   async function handleDisconnectRepository() {
-    if (!token) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -139,10 +134,8 @@ export function GitHubPage() {
     setError(null);
 
     try {
-      const response = await fetch(`${API_URL}/settings/disconnect-repo`, {
+      const response = await authorizedFetch("/settings/disconnect-repo", {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: "include",
       });
 
       if (!response.ok) {

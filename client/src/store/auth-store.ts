@@ -8,6 +8,7 @@ import {
 } from "../lib/api";
 
 const AUTH_REQUEST_TIMEOUT_MS = 10_000;
+let pendingRefreshPromise: Promise<boolean> | null = null;
 
 interface LoginInput {
   email: string;
@@ -117,22 +118,32 @@ export const useAuthStore = create<AuthState>()(
         }
       },
       async refreshSession() {
-        try {
-          const response = await fetchWithTimeout(`${API_URL}/auth/refresh`, {
-            method: "POST",
-            credentials: "include",
-          });
-
-          if (!response.ok) {
-            return false;
-          }
-
-          const session = (await response.json()) as AuthResponse;
-          setAuthenticatedSession(set, session);
-          return true;
-        } catch {
-          return false;
+        if (pendingRefreshPromise) {
+          return pendingRefreshPromise;
         }
+
+        pendingRefreshPromise = (async () => {
+          try {
+            const response = await fetchWithTimeout(`${API_URL}/auth/refresh`, {
+              method: "POST",
+              credentials: "include",
+            });
+
+            if (!response.ok) {
+              return false;
+            }
+
+            const session = (await response.json()) as AuthResponse;
+            setAuthenticatedSession(set, session);
+            return true;
+          } catch {
+            return false;
+          } finally {
+            pendingRefreshPromise = null;
+          }
+        })();
+
+        return pendingRefreshPromise;
       },
       async logout() {
         try {

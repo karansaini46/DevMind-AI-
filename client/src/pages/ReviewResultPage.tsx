@@ -8,11 +8,11 @@ import { ProductionScoreCard } from "../components/review/ProductionScoreCard";
 import { ReviewVerdictBadge } from "../components/review/ReviewVerdictBadge";
 import { SeverityTabs } from "../components/review/SeverityTabs";
 import {
-  API_URL,
   parseApiError,
   type ManualReviewDetail,
   type ReviewResponse,
 } from "../lib/api";
+import { authorizedFetch } from "../lib/authorized-fetch";
 import {
   buildReviewIssues,
   countIssuesByGroup,
@@ -29,7 +29,7 @@ interface LocationState {
 }
 
 export function ReviewResultPage() {
-  const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const { reviewId } = useParams();
   const location = useLocation();
   const initialReview = (location.state as LocationState | null)?.initialReview;
@@ -41,7 +41,10 @@ export function ReviewResultPage() {
   const [activeGroup, setActiveGroup] = useState<SeverityGroup>("Critical");
 
   useEffect(() => {
-    if (!token || !reviewId || initialReview) {
+    if (!isAuthenticated || !reviewId || initialReview) {
+      if (!isAuthenticated || !reviewId) {
+        setIsLoading(false);
+      }
       return;
     }
 
@@ -52,10 +55,7 @@ export function ReviewResultPage() {
       setError(null);
 
       try {
-        const response = await fetch(`${API_URL}/reviews/${reviewId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          credentials: "include",
-        });
+        const response = await authorizedFetch(`/reviews/${reviewId}`);
 
         if (!response.ok) {
           throw new Error(await parseApiError(response));
@@ -82,7 +82,7 @@ export function ReviewResultPage() {
     return () => {
       active = false;
     };
-  }, [initialReview, reviewId, token]);
+  }, [initialReview, isAuthenticated, reviewId]);
 
   const issues = useMemo(() => (detail?.review ? buildReviewIssues(detail.review) : []), [detail]);
   const counts = useMemo(() => countIssuesByGroup(issues), [issues]);
