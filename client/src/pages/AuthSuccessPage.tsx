@@ -9,16 +9,35 @@ export function AuthSuccessPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const token = searchParams.get("token");
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const token = hashParams.get("token") ?? searchParams.get("token");
+
+    if (window.location.hash || searchParams.has("token")) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
 
     if (!token) {
       navigate("/login", { replace: true });
       return;
     }
 
+    let active = true;
+
     void acceptToken(token)
-      .then(() => navigate(hasCompletedOnboarding() ? "/dashboard" : "/onboarding", { replace: true }))
-      .catch(() => navigate("/login", { replace: true }));
+      .then(() => {
+        if (active) {
+          navigate(hasCompletedOnboarding() ? "/dashboard" : "/onboarding", { replace: true });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          navigate("/login", { replace: true });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, [acceptToken, navigate, searchParams]);
 
   return (

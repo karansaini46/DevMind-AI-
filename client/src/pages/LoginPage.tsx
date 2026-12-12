@@ -6,6 +6,17 @@ import { API_URL } from "../lib/api";
 import { hasCompletedOnboarding } from "../lib/onboarding";
 import { useAuthStore } from "../store/auth-store";
 
+const oauthErrorMessages: Record<string, string> = {
+  access_denied: "GitHub authorization was canceled.",
+  missing_state: "GitHub sign-in could not be verified. Please try again.",
+  invalid_state: "GitHub sign-in session expired. Please try again.",
+  github_auth_failed: "GitHub sign-in failed. Please try again.",
+  github_not_configured: "GitHub sign-in is not configured on this server.",
+  account_conflict:
+    "An account conflict prevented linking GitHub. Sign in with email and connect GitHub from settings.",
+  user_not_found: "Associated user account could not be found.",
+};
+
 const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address"),
   password: z.string().min(1, "Password is required"),
@@ -18,7 +29,10 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const oauthError = searchParams.get("oauthError");
+  const rawOAuthError = searchParams.get("oauthError");
+  const oauthError = rawOAuthError
+    ? (oauthErrorMessages[rawOAuthError] ?? "GitHub sign-in could not be completed.")
+    : null;
   const {
     register,
     handleSubmit,

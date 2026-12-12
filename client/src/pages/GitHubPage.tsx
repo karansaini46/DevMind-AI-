@@ -7,12 +7,13 @@ import { useAuthStore } from "../store/auth-store";
 /** Accepts a full GitHub URL or owner/repo string and returns the owner/repo format. */
 function extractRepoFullName(input: string): string {
   const trimmed = input.trim();
-  // Strip common GitHub URL prefixes
-  const match = trimmed.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/]+\/[^/]+?)(?:\/.*)?$/i);
+  const match = trimmed.match(
+    /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/\s?#]+\/[^/\s?#]+?)(?:\.git)?(?:[/?#].*)?$/i,
+  );
   if (match) {
-    return match[1];
+    return match[1].replace(/\.git$/i, "");
   }
-  return trimmed;
+  return trimmed.replace(/\.git$/i, "");
 }
 
 export function GitHubPage() {

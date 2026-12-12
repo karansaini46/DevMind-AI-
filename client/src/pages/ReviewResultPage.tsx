@@ -41,16 +41,25 @@ export function ReviewResultPage() {
   const [activeGroup, setActiveGroup] = useState<SeverityGroup>("Critical");
 
   useEffect(() => {
-    if (!isAuthenticated || !reviewId || initialReview) {
-      if (!isAuthenticated || !reviewId) {
-        setIsLoading(false);
-      }
+    setActiveGroup("Critical");
+    setError(null);
+
+    if (initialReview) {
+      setDetail(toDetail(initialReview));
+      setIsLoading(false);
+      return;
+    }
+
+    if (!isAuthenticated || !reviewId) {
+      setDetail(null);
+      setIsLoading(false);
       return;
     }
 
     let active = true;
 
     async function loadReview() {
+      setDetail(null);
       setIsLoading(true);
       setError(null);
 
@@ -252,8 +261,8 @@ function ReportListPanel({
       <h2>{title}</h2>
       {items.length ? (
         <ul>
-          {items.map((item) => (
-            <li key={item}>{item}</li>
+          {items.map((item, index) => (
+            <li key={`${index}-${item}`}>{item}</li>
           ))}
         </ul>
       ) : (
