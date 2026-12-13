@@ -16,6 +16,8 @@ import {
 import { getPreferredReviewMode } from "../lib/onboarding";
 import { useAuthStore } from "../store/auth-store";
 
+const maxUploadedFileBytes = 100 * 1024;
+
 export function CodeReviewPage() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const navigate = useNavigate();
@@ -25,7 +27,6 @@ export function CodeReviewPage() {
   const [mode, setMode] = useState<ReviewMode>(() => getPreferredReviewMode());
   const [error, setError] = useState<string | null>(null);
   const [isReviewing, setIsReviewing] = useState(false);
-  const [indexingWarning, setIndexingWarning] = useState<string | null>(null);
   const [history, setHistory] = useState<ManualReviewSummary[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
@@ -91,7 +92,6 @@ export function CodeReviewPage() {
     }
 
     setError(null);
-    setIndexingWarning(null);
     setIsReviewing(true);
 
     try {
@@ -109,10 +109,6 @@ export function CodeReviewPage() {
 
       const body = (await response.json()) as ReviewResponse;
 
-      if (!body.searchIndexed) {
-        setIndexingWarning("Saved, but search indexing is pending.");
-      }
-
       navigate(`/reviews/${body.reviewId}`, {
         state: {
           initialReview: body,
@@ -127,16 +123,32 @@ export function CodeReviewPage() {
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
+    event.target.value = "";
 
     if (!file) {
       return;
     }
 
-    const text = await file.text();
-    setCode(text);
-    setFilename(file.name);
-    setLanguage("auto");
-    event.target.value = "";
+    if (file.size > maxUploadedFileBytes) {
+      setError("Uploaded file must be 100 KB or smaller");
+      return;
+    }
+
+    try {
+      const text = await file.text();
+
+      if (text.includes("\u0000")) {
+        setError("Binary files cannot be reviewed as source code");
+        return;
+      }
+
+      setError(null);
+      setCode(text);
+      setFilename(file.name);
+      setLanguage("auto");
+    } catch {
+      setError("Unable to read the selected file");
+    }
   }
 
   return (
@@ -148,7 +160,7 @@ export function CodeReviewPage() {
       extensions={extensions}
       isReviewing={isReviewing}
       error={error}
-      indexingWarning={indexingWarning}
+      indexingWarning={null}
       history={history}
       historyError={historyError}
       isLoadingHistory={isLoadingHistory}

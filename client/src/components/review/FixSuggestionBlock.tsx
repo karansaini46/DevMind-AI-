@@ -1,12 +1,34 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReviewResult } from "../../lib/api";
 
 export function FixSuggestionBlock({ review }: { review: ReviewResult }) {
   const [copied, setCopied] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
 
   async function handleCopy() {
-    await navigator.clipboard.writeText(review.refactoredCode.code);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(review.refactoredCode.code);
+      setCopied(true);
+
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+
+      resetTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        resetTimerRef.current = null;
+      }, 2_000);
+    } catch {
+      setCopied(false);
+    }
   }
 
   return (

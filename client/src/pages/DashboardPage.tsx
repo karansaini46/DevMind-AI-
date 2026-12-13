@@ -82,20 +82,34 @@ export function DashboardPage() {
     }
 
     async function subscribeToAutoReviews() {
-      try {
-        const response = await authorizedFetch("/reviews/auto/events", {
-          signal: controller.signal,
-        });
+      let retryDelayMs = 2_000;
 
-        if (!response.ok || !response.body) {
+      while (!controller.signal.aborted) {
+        try {
+          const response = await authorizedFetch("/reviews/auto/events", {
+            signal: controller.signal,
+          });
+
+          if (!response.ok || !response.body) {
+            if (response.status === 401 || response.status === 403) {
+              return;
+            }
+          } else {
+            retryDelayMs = 2_000;
+            await readAutoReviewStream(response.body, (review) => {
+              setAutoReviews((current) => [review, ...current.filter((item) => item.id !== review.id)].slice(0, 10));
+            });
+          }
+        } catch {
+          // Live updates are helpful, not required for the page to function.
+        }
+
+        if (controller.signal.aborted) {
           return;
         }
 
-        await readAutoReviewStream(response.body, (review) => {
-          setAutoReviews((current) => [review, ...current.filter((item) => item.id !== review.id)].slice(0, 10));
-        });
-      } catch {
-        // Live updates are helpful, not required for the page to function.
+        await waitWithAbort(retryDelayMs, controller.signal);
+        retryDelayMs = Math.min(retryDelayMs * 2, 30_000);
       }
     }
 
@@ -326,24 +340,28 @@ async function readAutoReviewStream(
   const decoder = new TextDecoder();
   let buffer = "";
 
-  while (true) {
-    const { done, value } = await reader.read();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
 
-    if (done) {
-      return;
-    }
+      if (done) {
+        return;
+      }
 
-    buffer += decoder.decode(value, { stream: true });
-    const frames = buffer.split(/\r?\n\r?\n/);
-    buffer = frames.pop() ?? "";
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() ?? "";
 
-    for (const frame of frames) {
-      const event = parseAutoReviewEvent(frame);
+      for (const frame of frames) {
+        const event = parseAutoReviewEvent(frame);
 
-      if (event) {
-        onReview(event);
+        if (event) {
+          onReview(event);
+        }
       }
     }
+  } finally {
+    reader.releaseLock();
   }
 }
 
@@ -359,7 +377,32 @@ function parseAutoReviewEvent(frame: string) {
     return null;
   }
 
-  return JSON.parse(data) as AutoReview;
+  try {
+    return JSON.parse(data) as AutoReview;
+  } catch {
+    return null;
+  }
+}
+
+function waitWithAbort(delayMs: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+
+    const onAbort = () => {
+      window.clearTimeout(timeoutId);
+      resolve();
+    };
+
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function toReviewExcerpt(markdown: string) {
