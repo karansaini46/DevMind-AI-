@@ -78,7 +78,8 @@ describe("GitHub token encryption", () => {
   it("rejects malformed or tampered ciphertexts", () => {
     const encrypted = encryptGitHubAccessToken("gho_secret_token");
     const [iv, authTag, ciphertext] = encrypted.split(".");
-    const tampered = `${iv}.${authTag}.${ciphertext.slice(0, -1)}A`;
+    const flippedChar = ciphertext[0] === "A" ? "B" : "A";
+    const tampered = `${iv}.${authTag}.${flippedChar}${ciphertext.slice(1)}`;
 
     expect(() => decryptGitHubAccessToken("invalid")).toThrow();
     expect(() => decryptGitHubAccessToken(tampered)).toThrow();
