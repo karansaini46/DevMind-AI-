@@ -15,6 +15,8 @@ interface RateLimitEntry {
   resetAt: number;
 }
 
+const maxTrackedKeys = 10_000;
+
 export function createRateLimiter({
   windowMs,
   maxRequests,
@@ -46,6 +48,21 @@ export function createRateLimiter({
       existing && existing.resetAt > now
         ? existing
         : { count: 0, resetAt: now + windowMs };
+
+    if (!existing && store.size >= maxTrackedKeys) {
+      for (const [candidateKey, candidateEntry] of store.entries()) {
+        if (candidateEntry.resetAt <= now) {
+          store.delete(candidateKey);
+        }
+      }
+
+      if (store.size >= maxTrackedKeys) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey !== undefined) {
+          store.delete(oldestKey);
+        }
+      }
+    }
 
     entry.count += 1;
     store.set(key, entry);
