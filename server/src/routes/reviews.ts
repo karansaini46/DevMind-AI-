@@ -168,7 +168,7 @@ reviewsRouter.get("/auto/events", (request, response) => {
     response.write(": keep-alive\n\n");
   }, 25_000);
 
-  request.on("close", cleanup);
+  response.on("close", cleanup);
   response.on("error", cleanup);
 });
 
@@ -267,9 +267,11 @@ reviewsRouter.post("/stream", reviewCreateRateLimiter, async (request, response,
 
   let disconnected = false;
   const onClose = () => {
-    disconnected = true;
+    if (!response.writableFinished) {
+      disconnected = true;
+    }
   };
-  request.on("close", onClose);
+  response.on("close", onClose);
 
   const heartbeat = setInterval(() => {
     if (!disconnected && !response.writableEnded && !response.destroyed) {
@@ -314,7 +316,7 @@ reviewsRouter.post("/stream", reviewCreateRateLimiter, async (request, response,
     }
   } finally {
     clearInterval(heartbeat);
-    request.off("close", onClose);
+    response.off("close", onClose);
   }
 });
 
