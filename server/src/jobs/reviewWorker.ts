@@ -69,7 +69,7 @@ export function startReviewWorker() {
         mode: "production" as const,
         contexts: resolved.contexts,
       };
-      let completed;
+      let completed: Awaited<ReturnType<typeof createCompletedReview>>;
 
       try {
         completed = await createCompletedReview(input);

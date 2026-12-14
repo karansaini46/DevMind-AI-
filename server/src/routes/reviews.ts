@@ -249,7 +249,7 @@ reviewsRouter.post(
 );
 
 reviewsRouter.post("/stream", reviewCreateRateLimiter, async (request, response, next) => {
-  let input;
+  let input: ReturnType<typeof toReviewInput>;
 
   try {
     input = toReviewInput(reviewRequestSchema.parse(request.body));

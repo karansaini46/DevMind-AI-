@@ -84,7 +84,7 @@ settingsRouter.post(
       secret: env.GITHUB_WEBHOOK_SECRET,
     });
 
-    let updatedUser;
+    let updatedUser: { connectedRepo: string | null };
 
     try {
       updatedUser = await prisma.user.update({

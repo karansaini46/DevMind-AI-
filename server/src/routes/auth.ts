@@ -118,7 +118,7 @@ authRouter.post(
       throw new AppError("Refresh token is required", 401);
     }
 
-    let payload;
+    let payload: ReturnType<typeof verifyRefreshToken>;
 
     try {
       payload = verifyRefreshToken(refreshToken);
