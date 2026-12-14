@@ -371,4 +371,28 @@ describe("review routes", () => {
       ],
     });
   });
+
+  it("streams SSE review results and validates payloads before opening stream", async () => {
+    const invalidResponse = await request(app)
+      .post("/reviews/stream")
+      .set("Authorization", `Bearer ${buildToken()}`)
+      .send({ code: "   " });
+
+    expect(invalidResponse.status).toBe(400);
+
+    const streamResponse = await request(app)
+      .post("/reviews/stream")
+      .set("Authorization", `Bearer ${buildToken()}`)
+      .send({
+        code: "const value = 1;",
+        language: "typescript",
+      });
+
+    expect(streamResponse.status).toBe(200);
+    expect(streamResponse.headers["content-type"]).toContain("text/event-stream");
+    expect(streamResponse.text).toContain(": connected");
+    expect(streamResponse.text).toContain("event: result");
+    expect(streamResponse.text).toContain("event: indexing");
+    expect(streamResponse.text).toContain("data: [DONE]");
+  });
 });
